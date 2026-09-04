@@ -4,7 +4,7 @@ pub mod app;
 pub mod osc;
 pub mod strings;
 
-use crate::app::{PluralOsc, Settings};
+use crate::app::{FrontStatusApp, Settings};
 use app_dirs2::{AppDataType, AppInfo, get_app_dir};
 use eframe::egui;
 use std::fs;
@@ -37,8 +37,8 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Char OSC",
+        "VRC Front Status",
         options,
-        Box::new(|cc| Ok(Box::new(PluralOsc::new(settings_path, statuses_path)))),
+        Box::new(|_| Ok(Box::new(FrontStatusApp::new(settings_path, statuses_path)))),
     )
 }

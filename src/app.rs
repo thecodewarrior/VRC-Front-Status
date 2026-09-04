@@ -54,7 +54,7 @@ impl Settings {
     }
 }
 
-pub struct PluralOsc {
+pub struct FrontStatusApp {
     settings_path: PathBuf,
     statuses_path: PathBuf,
     statuses: String,
@@ -65,7 +65,7 @@ pub struct PluralOsc {
     osc_sender: VrcOscSender,
 }
 
-impl PluralOsc {
+impl FrontStatusApp {
     pub fn new(settings_path: PathBuf, statuses_path: PathBuf) -> Self {
         let mut instance = Self {
             settings_path,
@@ -121,7 +121,7 @@ impl PluralOsc {
     }
 }
 
-impl eframe::App for PluralOsc {
+impl eframe::App for FrontStatusApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let (window_width, window_height) = frame
             .winit_window()
