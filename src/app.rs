@@ -1,80 +1,35 @@
+use crate::data::{Persistence, Settings};
 use crate::osc::VrcOscSender;
-use crate::strings;
-use eframe::egui;
+use crate::{APP_INFO, strings};
 use eframe::egui::FontFamily::Proportional;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
-use eframe::egui::{Align, FontId, Label, ScrollArea, TextStyle};
+use eframe::egui::{Align, FontId, Grid, Label, ScrollArea, TextStyle, TextWrapMode};
+use eframe::{App, egui};
 use egui::Slider;
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
-use std::{io, thread};
-
-#[derive(Serialize, Deserialize)]
-pub struct Settings {
-    #[serde(default = "default_font_size")]
-    pub font_size: f32,
-    #[serde(default = "default_window_width")]
-    pub window_width: f32,
-    #[serde(default = "default_window_height")]
-    pub window_height: f32,
-}
-
-fn default_font_size() -> f32 {
-    24.0
-}
-fn default_window_width() -> f32 {
-    320.0
-}
-fn default_window_height() -> f32 {
-    240.0
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            font_size: default_font_size(),
-            window_width: default_window_width(),
-            window_height: default_window_height(),
-        }
-    }
-}
-
-impl Settings {
-    pub fn new_from_file(path: &Path) -> io::Result<Settings> {
-        let text = std::fs::read_to_string(path)?;
-        Ok(serde_json::de::from_str(&text)?)
-    }
-
-    pub fn save_persistence(&self, path: &Path) -> io::Result<()> {
-        let serialized = serde_json::to_string_pretty(self)?;
-        std::fs::write(path, serialized)?;
-        Ok(())
-    }
-}
+use std::thread;
 
 pub struct FrontStatusApp {
-    settings_path: PathBuf,
-    statuses_path: PathBuf,
-    statuses: String,
-    settings: Settings,
+    app_data_dir: PathBuf,
+    persistence: Persistence,
     editing: bool,
     save_error: bool,
+    port_string: String,
     current_status: Arc<RwLock<Option<String>>>,
     osc_sender: VrcOscSender,
 }
 
 impl FrontStatusApp {
-    pub fn new(settings_path: PathBuf, statuses_path: PathBuf) -> Self {
+    pub fn new(app_data_dir: PathBuf) -> Self {
         let mut instance = Self {
-            settings_path,
-            statuses_path,
+            app_data_dir,
             editing: false,
-            statuses: "".to_string(),
-            settings: Default::default(),
-            current_status: Arc::new(RwLock::new(None)),
+            persistence: Default::default(),
+            port_string: Settings::default_osc_port().to_string(),
             save_error: false,
+            current_status: Arc::new(RwLock::new(None)),
             osc_sender: VrcOscSender::new().unwrap(),
         };
         instance.load_persistence();
@@ -89,18 +44,19 @@ impl FrontStatusApp {
     }
 
     fn load_persistence(&mut self) {
-        self.settings = Settings::new_from_file(&self.settings_path).unwrap_or_default();
-        self.statuses = std::fs::read_to_string(&self.statuses_path).unwrap_or_default();
+        self.persistence = Persistence::load(&self.app_data_dir).unwrap_or_default();
+        self.osc_sender
+            .set_localhost_port(self.persistence.settings.osc_port);
+        self.port_string = self.persistence.settings.osc_port.to_string();
     }
 
     fn save_persistence(&mut self) {
-        self.save_error = self.settings.save_persistence(&self.settings_path).is_err();
-        self.save_error =
-            std::fs::write(&self.statuses_path, &self.statuses).is_err() || self.save_error;
+        self.save_error = self.persistence.save(&self.app_data_dir).is_err();
     }
 
     fn split_statuses(&self) -> Vec<String> {
-        self.statuses
+        self.persistence
+            .statuses
             .split('\n')
             .into_iter()
             .map(str::trim)
@@ -127,12 +83,15 @@ impl eframe::App for FrontStatusApp {
             .winit_window()
             .map(|window| window.inner_size().to_logical(window.scale_factor()))
             .map(|size| (size.width, size.height))
-            .unwrap_or((default_window_width(), default_window_height()));
-        if window_width != self.settings.window_width
-            || window_height != self.settings.window_height
+            .unwrap_or((
+                Settings::default_window_width(),
+                Settings::default_window_height(),
+            ));
+        if window_width != self.persistence.settings.window_width
+            || window_height != self.persistence.settings.window_height
         {
-            self.settings.window_width = window_width;
-            self.settings.window_height = window_height;
+            self.persistence.settings.window_width = window_width;
+            self.persistence.settings.window_height = window_height;
             self.save_persistence();
         }
 
@@ -148,23 +107,53 @@ impl eframe::App for FrontStatusApp {
             });
             if self.editing {
                 ui.vertical_centered(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(strings::FONT_SIZE_LABEL);
-                        if ui
-                            .add(
-                                Slider::new(&mut self.settings.font_size, 9.0..=48.0)
+                    Grid::new("settings_grid")
+                        .num_columns(2)
+                        .spacing((10.0, 2.0))
+                        .show(ui, |ui| {
+                            ui.label(strings::FONT_SIZE_LABEL);
+                            if ui
+                                .add(
+                                    Slider::new(
+                                        &mut self.persistence.settings.font_size,
+                                        9.0..=48.0,
+                                    )
                                     .integer()
                                     .suffix("px"),
-                            )
-                            .changed()
-                        {
-                            self.save_persistence()
-                        }
-                    });
+                                )
+                                .changed()
+                            {
+                                self.save_persistence();
+                            }
+                            ui.end_row();
+
+                            ui.label(strings::OSC_PORT_LABEL);
+                            if ui.text_edit_singleline(&mut self.port_string).lost_focus() {
+                                self.persistence.settings.osc_port = self
+                                    .port_string
+                                    .trim()
+                                    .parse()
+                                    .unwrap_or(Settings::default_osc_port());
+                                self.osc_sender
+                                    .set_localhost_port(self.persistence.settings.osc_port);
+                                self.port_string = self.persistence.settings.osc_port.to_string();
+                                self.save_persistence();
+                            }
+                            ui.end_row();
+                            ui.label(strings::APP_DATA_PATH_LABEL);
+                            ui.add(
+                                Label::new(self.app_data_dir.to_str().unwrap_or("???"))
+                                    .selectable(true).wrap_mode(TextWrapMode::Truncate),
+                            );
+                        });
+                    ui.separator();
                     ui.add(Label::new(strings::STATUSES_HELP).halign(Align::Center));
                 });
                 ui.centered_and_justified(|ui| {
-                    if ui.text_edit_multiline(&mut self.statuses).changed() {
+                    if ui
+                        .text_edit_multiline(&mut self.persistence.statuses)
+                        .changed()
+                    {
                         self.save_persistence()
                     }
                 });
@@ -173,7 +162,7 @@ impl eframe::App for FrontStatusApp {
                     ui.add(Label::new(strings::RATE_LIMIT_WARN).halign(Align::Center));
                 });
                 ui.centered_and_justified(|ui| {
-                    let size = self.settings.font_size.clamp(9.0, 48.0);
+                    let size = self.persistence.settings.font_size.clamp(9.0, 48.0);
                     ui.style_mut().spacing.scroll = ScrollStyle::solid();
                     ui.style_mut().spacing.scroll.bar_width = size;
                     ui.style_mut()

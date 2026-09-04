@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 
 #[derive(Clone)]
 pub struct VrcOscSender {
-    pub(crate) vrc_addr: Arc<RwLock<Option<SocketAddr>>>,
+    vrc_addr: Arc<RwLock<Option<SocketAddr>>>,
     sock: Arc<UdpSocket>,
 }
 
@@ -16,12 +16,15 @@ impl VrcOscSender {
         sock.set_nonblocking(true)?;
 
         Ok(VrcOscSender {
-            vrc_addr: Arc::new(RwLock::new(Some(SocketAddr::V4(SocketAddrV4::new(
-                Ipv4Addr::LOCALHOST,
-                9000,
-            ))))),
+            vrc_addr: Arc::new(RwLock::new(Some(
+                SocketAddrV4::new(Ipv4Addr::LOCALHOST, 9000).into(),
+            ))),
             sock: Arc::new(sock),
         })
+    }
+
+    pub fn set_localhost_port(&self, port: u16) {
+        self.set_addr(Some(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port).into()));
     }
 
     pub fn set_addr(&self, addr: Option<SocketAddr>) {
