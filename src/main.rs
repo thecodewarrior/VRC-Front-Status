@@ -13,7 +13,7 @@ use std::fs;
 
 const APP_INFO: AppInfo = AppInfo {
     author: "Shimmer",
-    name: "VrcPluralDisplay",
+    name: "VRCFrontStatus",
 };
 
 fn main() -> eframe::Result {

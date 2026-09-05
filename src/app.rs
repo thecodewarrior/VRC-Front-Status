@@ -1,15 +1,20 @@
 use crate::data::{Persistence, Settings};
 use crate::osc::VrcOscSender;
-use crate::{APP_INFO, strings};
+use crate::strings;
+use eframe::egui;
 use eframe::egui::FontFamily::Proportional;
 use eframe::egui::scroll_area::ScrollBarVisibility;
 use eframe::egui::style::ScrollStyle;
-use eframe::egui::{Align, FontId, Grid, Label, ScrollArea, TextStyle, TextWrapMode};
-use eframe::{App, egui};
+use eframe::egui::{Align, FontId, Grid, Label, RichText, ScrollArea, TextStyle, TextWrapMode};
 use egui::Slider;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::thread;
+
+pub enum StatusItem {
+    Status(Option<String>),
+    Header(String),
+}
 
 pub struct FrontStatusApp {
     app_data_dir: PathBuf,
@@ -54,14 +59,24 @@ impl FrontStatusApp {
         self.save_error = self.persistence.save(&self.app_data_dir).is_err();
     }
 
-    fn split_statuses(&self) -> Vec<String> {
-        self.persistence
-            .statuses
-            .split('\n')
+    fn status_items(&self) -> Vec<StatusItem> {
+        vec![StatusItem::Status(None)]
             .into_iter()
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && !s.starts_with("#"))
-            .map(|s| s.to_string())
+            .chain(
+                self.persistence
+                    .statuses
+                    .split('\n')
+                    .into_iter()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| {
+                        if s.starts_with("#") {
+                            StatusItem::Header(s.trim_start_matches("#").trim().to_string())
+                        } else {
+                            StatusItem::Status(Some(s.to_string()))
+                        }
+                    }),
+            )
             .collect()
     }
 
@@ -74,6 +89,111 @@ impl FrontStatusApp {
             }
             thread::sleep(std::time::Duration::from_millis(10_000));
         }
+    }
+
+    fn display_selector(&mut self, ui: &mut egui::Ui) {
+        ui.vertical_centered(|ui| {
+            ui.add(Label::new(strings::RATE_LIMIT_WARN).halign(Align::Center));
+        });
+        ui.centered_and_justified(|ui| {
+            let size = self.persistence.settings.font_size.clamp(9.0, 48.0);
+            ui.style_mut().spacing.scroll = ScrollStyle::solid();
+            ui.style_mut().spacing.scroll.bar_width = size;
+            ui.style_mut()
+                .text_styles
+                .insert(TextStyle::Body, FontId::new(size, Proportional));
+
+            ScrollArea::vertical()
+                .auto_shrink(false)
+                .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded)
+                .show(ui, |ui| {
+                    ui.vertical_centered_justified(|ui| {
+                        let mut current_status = self.current_status.write().unwrap();
+                        let pre_status = current_status.clone();
+
+                        for status in self.status_items() {
+                            match status {
+                                StatusItem::Header(s) => {
+                                    ui.separator();
+                                    if !s.is_empty() {
+                                        ui.label(RichText::new(s).underline().size(size * 0.75));
+                                    }
+                                }
+                                StatusItem::Status(s) => {
+                                    ui.selectable_value(
+                                        &mut *current_status,
+                                        s.clone(),
+                                        &s.unwrap_or_else(|| strings::NONE_STATUS.to_string()),
+                                    );
+                                }
+                            }
+                        }
+
+                        if *current_status != pre_status {
+                            self.osc_sender.set_chatbox(
+                                current_status.clone().unwrap_or("".to_string()),
+                            );
+                        }
+                    });
+                });
+        });
+    }
+
+    fn display_settings(&mut self, ui: &mut egui::Ui) {
+        ui.vertical_centered(|ui| {
+            Grid::new("settings_grid")
+                .num_columns(2)
+                .spacing((10.0, 2.0))
+                .show(ui, |ui| {
+                    ui.label(strings::FONT_SIZE_LABEL);
+                    if ui
+                        .add(
+                            Slider::new(
+                                &mut self.persistence.settings.font_size,
+                                9.0..=48.0,
+                            )
+                                .integer()
+                                .suffix("px"),
+                        )
+                        .changed()
+                    {
+                        self.save_persistence();
+                    }
+                    ui.end_row();
+
+                    ui.label(strings::OSC_PORT_LABEL);
+                    if ui.text_edit_singleline(&mut self.port_string).lost_focus() {
+                        self.persistence.settings.osc_port = self
+                            .port_string
+                            .trim()
+                            .parse()
+                            .unwrap_or(Settings::default_osc_port());
+                        self.osc_sender
+                            .set_localhost_port(self.persistence.settings.osc_port);
+                        self.port_string = self.persistence.settings.osc_port.to_string();
+                        self.save_persistence();
+                    }
+                    ui.end_row();
+                    ui.label(strings::APP_DATA_PATH_LABEL);
+                    ui.add(
+                        Label::new(self.app_data_dir.to_str().unwrap_or("???"))
+                            .selectable(true)
+                            .wrap_mode(TextWrapMode::Truncate),
+                    );
+                });
+            ui.separator();
+            ui.collapsing(strings::STATUSES_HELP_DISCLOSURE, |ui| {
+                ui.label(strings::STATUSES_HELP);
+            });
+        });
+        ui.centered_and_justified(|ui| {
+            if ui
+                .text_edit_multiline(&mut self.persistence.statuses)
+                .changed()
+            {
+                self.save_persistence()
+            }
+        });
     }
 }
 
@@ -106,99 +226,9 @@ impl eframe::App for FrontStatusApp {
                 })
             });
             if self.editing {
-                ui.vertical_centered(|ui| {
-                    Grid::new("settings_grid")
-                        .num_columns(2)
-                        .spacing((10.0, 2.0))
-                        .show(ui, |ui| {
-                            ui.label(strings::FONT_SIZE_LABEL);
-                            if ui
-                                .add(
-                                    Slider::new(
-                                        &mut self.persistence.settings.font_size,
-                                        9.0..=48.0,
-                                    )
-                                    .integer()
-                                    .suffix("px"),
-                                )
-                                .changed()
-                            {
-                                self.save_persistence();
-                            }
-                            ui.end_row();
-
-                            ui.label(strings::OSC_PORT_LABEL);
-                            if ui.text_edit_singleline(&mut self.port_string).lost_focus() {
-                                self.persistence.settings.osc_port = self
-                                    .port_string
-                                    .trim()
-                                    .parse()
-                                    .unwrap_or(Settings::default_osc_port());
-                                self.osc_sender
-                                    .set_localhost_port(self.persistence.settings.osc_port);
-                                self.port_string = self.persistence.settings.osc_port.to_string();
-                                self.save_persistence();
-                            }
-                            ui.end_row();
-                            ui.label(strings::APP_DATA_PATH_LABEL);
-                            ui.add(
-                                Label::new(self.app_data_dir.to_str().unwrap_or("???"))
-                                    .selectable(true).wrap_mode(TextWrapMode::Truncate),
-                            );
-                        });
-                    ui.separator();
-                    ui.add(Label::new(strings::STATUSES_HELP).halign(Align::Center));
-                });
-                ui.centered_and_justified(|ui| {
-                    if ui
-                        .text_edit_multiline(&mut self.persistence.statuses)
-                        .changed()
-                    {
-                        self.save_persistence()
-                    }
-                });
+                self.display_settings(ui);
             } else {
-                ui.vertical_centered(|ui| {
-                    ui.add(Label::new(strings::RATE_LIMIT_WARN).halign(Align::Center));
-                });
-                ui.centered_and_justified(|ui| {
-                    let size = self.persistence.settings.font_size.clamp(9.0, 48.0);
-                    ui.style_mut().spacing.scroll = ScrollStyle::solid();
-                    ui.style_mut().spacing.scroll.bar_width = size;
-                    ui.style_mut()
-                        .text_styles
-                        .insert(TextStyle::Body, FontId::new(size, Proportional));
-
-                    ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .scroll_bar_visibility(ScrollBarVisibility::VisibleWhenNeeded)
-                        .show(ui, |ui| {
-                            ui.vertical_centered_justified(|ui| {
-                                let mut current_status = self.current_status.write().unwrap();
-                                let pre_status = current_status.clone();
-
-                                ui.selectable_value(
-                                    &mut *current_status,
-                                    None,
-                                    strings::NONE_STATUS,
-                                );
-
-                                for status in self.split_statuses() {
-                                    ui.selectable_value(
-                                        &mut *current_status,
-                                        Some(status.clone()),
-                                        &status,
-                                    );
-                                }
-
-                                if *current_status != pre_status {
-                                    self.osc_sender.set_chatbox(
-                                        current_status.clone().unwrap_or("".to_string()),
-                                    );
-                                }
-                            });
-                        });
-                });
+                self.display_selector(ui);
             }
         });
     }
