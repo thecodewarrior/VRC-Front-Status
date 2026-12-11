@@ -13,9 +13,11 @@ the [GitHub releases](https://github.com/thecodewarrior/VRC-Front-Status/release
 
 ### Configuring
 
-After opening the application, entering Edit Mode will present you with a text input. Write each status on a separate
-line, optionally including headers or separators using `#` at the start of a line. The app also includes formatting
-instructions in the UI, so you won't need to refer back to these docs in everyday usage.
+After opening the application, entering Edit Mode will present you with a text input. 
+- Write each status on a separate line.
+- Multi-line statuses can be specified using `\n`
+- Headers or separators can be specified `#` at the start of a line. 
+The app also includes formatting instructions in the UI, so you won't need to refer back to these docs in everyday usage.
 
 ### Usage
 
@@ -31,3 +33,15 @@ their size in Edit Mode.
 3. Go to the `Advanced` tab and scroll down to the `App Launcher` section
 4. Click the `Auto-Launch Folder` button to open the folder in explorer
 5. Drag the exe into the folder, holding `Alt` while dropping it to create a link.
+
+## Advanced Usage
+
+### Driving an Avatar Parameter
+
+If you have a custom avatar, you can integrate it with the application, allowing your avatar to react to status changes.
+1. Create an integer animator parameter on your avatar
+2. Open the application and put your parameter name in the `Status parameter` field
+3. Add the value to set at the end of each status (e.g. `f: Jane = 5` will set your parameter to `5` when selected)
+   - This value defaults to `0` if not specified
+   - Disabling the status using the `(none)` toggle will reset the value to `0`
+4. Make your avatar react to the changes!

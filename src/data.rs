@@ -9,6 +9,8 @@ pub struct Settings {
     pub osc_port: u16,
     #[serde(default = "Settings::default_font_size")]
     pub font_size: f32,
+    #[serde(default = "Settings::default_front_parameter")]
+    pub status_parameter: String,
     #[serde(default = "Settings::default_window_width")]
     pub window_width: f32,
     #[serde(default = "Settings::default_window_height")]
@@ -20,6 +22,7 @@ impl Default for Settings {
         Self {
             osc_port: Self::default_osc_port(),
             font_size: Self::default_font_size(),
+            status_parameter: Self::default_front_parameter(),
             window_width: Self::default_window_width(),
             window_height: Self::default_window_height(),
         }
@@ -33,11 +36,14 @@ impl Settings {
     pub fn default_font_size() -> f32 {
         24.0
     }
+    pub fn default_front_parameter() -> String {
+        "".to_string()
+    }
     pub fn default_window_width() -> f32 {
         320.0
     }
     pub fn default_window_height() -> f32 {
-        240.0
+        275.0
     }
 }
 

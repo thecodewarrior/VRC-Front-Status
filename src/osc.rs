@@ -33,26 +33,31 @@ impl VrcOscSender {
         }
     }
 
-    pub fn try_set_chatbox(&self, text: String) -> io::Result<()> {
-        let msg_buf = encoder::encode(&OscPacket::Message(OscMessage {
-            addr: "/chatbox/input".to_string(),
-            args: vec![
+    pub fn set_chatbox(&self, text: String) {
+        self.send_message(
+            "/chatbox/input".to_string(),
+            vec![
                 OscType::String(text), // text
                 OscType::Bool(true),   // send immediately
                 OscType::Bool(false),  // play notification
             ],
-        }))
-        .unwrap();
-        if let Some(addr) = self.vrc_addr.read().unwrap().as_ref() {
-            self.sock.send_to(&msg_buf, addr)?;
-        }
-        Ok(())
+        )
     }
 
-    pub fn set_chatbox(&self, text: String) {
-        match self.try_set_chatbox(text) {
-            Ok(_) => {}
-            Err(err) => warn!("Error sending OSC message: {:?}", err),
+    pub fn set_parameter(&self, parameter: String, value: i32) {
+        self.send_message(
+            format!("/avatar/parameters/{}", parameter),
+            vec![OscType::Int(value)],
+        )
+    }
+
+    fn send_message(&self, addr: String, args: Vec<OscType>) {
+        let msg_buf = encoder::encode(&OscPacket::Message(OscMessage { addr, args })).unwrap();
+        if let Some(addr) = self.vrc_addr.read().unwrap().as_ref() {
+            match self.sock.send_to(&msg_buf, addr) {
+                Ok(_) => {}
+                Err(err) => warn!("Error sending OSC message: {:?}", err),
+            }
         }
     }
 }
